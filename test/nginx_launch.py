@@ -15,6 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEADLINE = int(datetime.fromisoformat("2026-12-01T22:22:00+04:00").timestamp())
 HOLDING = (ROOT / "holding.html").read_bytes()
+HOSTS = ("exampl.com", "www.example.com")
+CHALLENGE_PATH = "/.well-known/acme-challenge/test-token"
+CHALLENGE_BODY = "test-token.test-key"
 ASSETS = {
     "/": ("dist/index.html", "text/html"),
     "/index.html": ("dist/index.html", "text/html"),
@@ -39,14 +42,22 @@ class NativeLaunchTests(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             cls.port = sock.getsockname()[1]
 
-        # The test-only header supplies the clock exclusively in this temporary config.
-        clock_map = (ROOT / "deploy/nginx-launch-map.conf").read_text()
-        if clock_map.count("map $msec $alzaman_prelaunch") != 1 or "$http_" in clock_map:
-            raise ValueError("Production clock map must read the native Nginx server clock")
-        clock_map = clock_map.replace("map $msec ", "map $http_x_test_epoch ")
-        locations = (ROOT / "deploy/nginx-location.conf").read_text().replace(
-            "/var/www/alzaman-website/dist;", nginx_path(ROOT / "dist") + ";"
-        ).replace("/var/www/alzaman-website/holding.html;", nginx_path(ROOT / "holding.html") + ";")
+        # Only the temporary test configuration uses a request header as its clock.
+        site = (ROOT / "deploy/alzaman.conf").read_text()
+        server_names = f"server_name {' '.join(HOSTS)};"
+        challenge = f'location = {CHALLENGE_PATH} {{ return 200 "{CHALLENGE_BODY}"; }}'
+        replacements = {
+            "map $msec $alzaman_site_prelaunch": "map $http_x_test_epoch $alzaman_site_prelaunch",
+            "listen 80;": f"listen 127.0.0.1:{cls.port};",
+            "listen [::]:80;": "",
+            "set $alzaman_checkout /home/website/alzaman-website;":
+                f"set $alzaman_checkout {nginx_path(ROOT)};",
+            server_names: f"{server_names}\n{challenge}",
+        }
+        for source, replacement in replacements.items():
+            if site.count(source) != 1:
+                raise ValueError(f"Expected one production directive containing {source!r}")
+            site = site.replace(source, replacement)
         mime = nginx_path(Path(os.environ.get("NGINX_MIME_TYPES", "/etc/nginx/mime.types")).resolve())
         config = f"""
             daemon off;
@@ -62,8 +73,8 @@ class NativeLaunchTests(unittest.TestCase):
                 uwsgi_temp_path uwsgi;
                 scgi_temp_path scgi;
                 include {mime};
-                {clock_map}
-                server {{ listen 127.0.0.1:{cls.port}; {locations} }}
+                server {{ listen 127.0.0.1:{cls.port} default_server; return 404; }}
+                {site}
             }}
         """
         (prefix / "nginx.conf").write_text(config)
@@ -87,7 +98,7 @@ class NativeLaunchTests(unittest.TestCase):
     def request(self, method, path, clock, extra_headers=None):
         client = HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            client.request(method, path, headers={"X-Test-Epoch": clock, **(extra_headers or {})})
+            client.request(method, path, headers={"Host": HOSTS[0], "X-Test-Epoch": clock, **(extra_headers or {})})
             response = client.getresponse()
             return response.status, response.headers, response.read()
         finally:
@@ -128,9 +139,21 @@ class NativeLaunchTests(unittest.TestCase):
                     status, _, _ = self.request("HEAD", "/", f"{seconds}.500")
                     self.assertEqual(status, 503 if seconds < DEADLINE else 200)
 
+    def test_virtual_hosts_and_certbot_challenge(self):
+        before = f"{DEADLINE - 1}.999"
+        for host in HOSTS:
+            with self.subTest(host=host):
+                headers = {"Host": host}
+                status, _, body = self.request("GET", "/", before, headers)
+                self.assertEqual((status, body), (503, HOLDING))
+                self.assertEqual(self.request("HEAD", "/", f"{DEADLINE}.000", headers)[0], 200)
+                status, _, body = self.request("GET", CHALLENGE_PATH, before, headers)
+                self.assertEqual((status, body), (200, CHALLENGE_BODY.encode()))
+        self.assertEqual(self.request("HEAD", "/", before, {"Host": "unknown.invalid"})[0], 404)
+
     def test_public_root_excludes_internal_and_project_files(self):
         for path in ("/_alzaman_holding.html", "/holding.html", "/.git/HEAD", "/README.md",
-                     "/deploy/nginx-location.conf", "/missing", "/assets/missing"):
+                     "/deploy/alzaman.conf", "/missing", "/assets/missing"):
             with self.subTest(path=path):
                 status, _, _ = self.request("GET", path, f"{DEADLINE}.000")
                 self.assertEqual(status, 404)

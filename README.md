@@ -1,49 +1,32 @@
 # Al Zaman International Trading
 
-Nginx serves the HTML, CSS, fonts, and images directly on Ubuntu. The VPS needs Nginx and a synchronized system clock. There is no production build, Node process, or timed deployment job.
+Nginx serves the website directly from this checkout. The complete domain configuration, including the timed launch, is in `deploy/alzaman.conf`.
 
-The **one-time launch** is **1 December 2026 at 10:22 PM Dubai time (18:22 UTC)**. Until that instant, Nginx returns the five-step holding page with HTTP 503 for the homepage and website files, including direct asset requests. It sends `Cache-Control: no-store` and a `Retry-After` header with the launch date. Open tabs recheck every five seconds. At the cutoff, new requests immediately receive the normal website, including its animated logo opening.
+## First deployment on Ubuntu
 
-## Set up the Ubuntu VPS
-
-1. Put the repository at `/var/www/alzaman-website`. The Nginx worker (normally `www-data`) needs read access to `dist/` and `holding.html`. Run the following in the project root.
+1. Pull `main` as the `website` user. In the repository directory, install the one config as root or with sudo:
 
    ```sh
-   cd /var/www/alzaman-website
-   timedatectl status
-   sudo install -m 0644 deploy/nginx-launch-map.conf /etc/nginx/conf.d/alzaman-launch-map.conf
-   sudo install -m 0644 deploy/nginx-location.conf /etc/nginx/snippets/alzaman-website-location.conf
+   sudo install -m 0644 deploy/alzaman.conf /etc/nginx/conf.d/alzaman.conf
    ```
 
-2. In the site's existing domain or HTTPS `server { ... }` block, replace the previous website `location /` or Node proxy with the include below. Website routes, including `/index.html` and `/assets/`, must go through this location. Remove any competing website-file locations that would take precedence. Preserve your domain, TLS, and certificate-renewal settings.
+   The config assumes the checkout is at `/home/website/alzaman-website`. If `pwd -P` shows a different path, change the `set $alzaman_checkout` line in the installed file. Nginx workers need to be able to traverse the parent directories and read `holding.html` and `dist/`.
 
-   ```nginx
-   include /etc/nginx/snippets/alzaman-website-location.conf;
-   ```
+2. The supplied hostnames are `exampl.com` and `www.example.com`. If these are placeholders, edit `server_name` in the installed file and use your real hostnames in the Certbot command. Both names must point to the VPS and accept HTTP on port 80. Use one active Nginx site for these hostnames. If a previous site block already manages these names and their certificates, preserve that TLS configuration when migrating.
 
-   Ubuntu's standard Nginx configuration loads `/etc/nginx/conf.d/*.conf` and `/etc/nginx/mime.types` in the `http` block. With a custom configuration, include the launch map and MIME table there once. Set the site's document root to `dist/` if you also declare a root elsewhere. Keep the repository root outside the public document tree.
-
-3. Validate the configuration before reloading the running server.
+3. Test, reload, then let Certbot configure HTTPS:
 
    ```sh
    sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d exampl.com -d www.example.com
    ```
 
-4. Check both the homepage and a real asset. Substitute your actual domain.
+For later website updates, `git pull` as `website`. Nginx reads the updated files in place. Certbot's SSL settings live in the installed copy of the config.
 
-   ```sh
-   curl -I https://your-domain.example/
-   curl -I https://your-domain.example/assets/al-zaman-symbol.svg
-   ```
+## Launch behavior
 
-   Both should return **503** before launch and **200** afterward. The SVG should then have content type `image/svg+xml`. If you previously installed the separate Node service, you can stop it after verifying Nginx serves the site directly. If your domain already has a CDN caching the site, clear previously cached pages and assets and have the CDN respect the origin cache headers during launch.
+The site opens on **1 December 2026 at 10:22 PM Dubai time (18:22 UTC)**. Nginx checks the VPS clock on incoming requests. Before launch, the homepage and direct website asset URLs return the checklist with HTTP 503 and `Cache-Control: no-store`. Open tabs recheck every five seconds. At the cutoff, Nginx serves the homepage with its animated logo, and the assets are available directly. No Node process, cron job, or manual reload is needed for launch.
 
-## Optional development checks
+## Optional local checks
 
-The Nginx integration test starts a temporary local server and simulates times on both sides of the cutoff. Run it on Ubuntu with Python 3 and Nginx installed.
-
-```sh
-python3 test/nginx_launch.py
-```
-
-For an optional local Node preview, `npm test` and `npm start` use Node.js 18+ and the standard library. The preview listens at `http://127.0.0.1:3080/`. Opening `dist/index.html` by itself previews the finished design without the HTTP launch check.
+With Python 3 and Nginx installed, `python3 test/nginx_launch.py` checks the configuration on both sides of the cutoff. A separate local preview is available with Node 18+ using `npm start`; `npm test` tests that preview server.
