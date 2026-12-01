@@ -1,0 +1,11 @@
+{
+  "name": "alzaman-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Al Zaman International Trading website with a scheduled Dubai launch.",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node --test test/launch.test.cjs"
+  }
+}
