@@ -267,11 +267,12 @@ footer { background: #ebe8dc; }
   display: grid;
   place-items: center;
   overflow: hidden;
-  visibility: hidden;
+  visibility: visible;
   color: var(--paper);
   background: var(--deep-pine);
-  animation: curtain-away .45s ease-in-out 2.22s both;
+  animation: curtain-away .4s ease-in-out 2.35s forwards;
 }
+.splash[hidden] { display: none; }
 .splash-signature {
   width: min(92%, 30rem);
   display: grid;
@@ -281,7 +282,7 @@ footer { background: #ebe8dc; }
 }
 .splash-signature > svg {
   display: block;
-  width: clamp(8.8rem, 13vw, 12.5rem);
+  width: clamp(9.5rem, 32vw, 12.5rem);
   height: auto;
   overflow: visible;
 }
@@ -294,6 +295,26 @@ footer { background: #ebe8dc; }
   letter-spacing: .12em;
 }
 .skip-link:focus ~ .splash { display: none; }
+
+.az-trace {
+  stroke-dasharray: var(--trace-length) var(--trace-length);
+  stroke-dashoffset: var(--trace-length);
+  animation: az-symbol-stroke 1s cubic-bezier(.33,.04,.27,1) var(--az-phase) forwards;
+}
+#azd-finished-mark {
+  opacity: .22;
+  animation: az-symbol-fill .55s ease-out 1.12s forwards;
+}
+#azd-drawing { animation: az-symbol-finish .35s ease-out 1.56s forwards; }
+@keyframes az-symbol-stroke { to { stroke-dashoffset: 0; } }
+@keyframes az-symbol-fill { to { opacity: 1; } }
+@keyframes az-symbol-finish { to { opacity: 0; } }
+
+/* Keep the first frame painted until the page is on screen. */
+.splash[data-waiting],
+.splash[data-waiting] * {
+  animation-name: none !important;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .splash-name { animation: rise-in .56s var(--ease) .68s backwards; }
@@ -400,7 +421,10 @@ footer { background: #ebe8dc; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::after, *::before { transition: none !important; }
-  .splash { animation: curtain-away 1ms step-end .75s both; }
+  .splash { animation: curtain-away 1ms step-end 1s forwards; }
+  #azd-finished-mark { animation: none; opacity: 1; }
+  #azd-drawing { display: none; }
+  .az-trace { animation: none; }
 }
 @media print {
   .splash, .skip-link, nav, .hero-button, .text-link, .place { display: none; }
